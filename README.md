@@ -13,12 +13,12 @@ DeepSeek Harness (DSH) 全局代理插件：通过**系统代理**或**自定义
 | **模型请求**（对话补全、SSE 流式、web_search/web_fetch 提供商） | 替换 undici **全局调度器**为 `EnvHttpProxyAgent` —— 进程内所有 `fetch()`（所有 LLM 适配器都用全局 fetch）都走代理。 |
 | **Agent 子进程**（`curl`/`git`/`npm`/pwsh 等工具） | 向 `process.env` 写入 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`，DSH 的子进程环境会继承。 |
 | **Agent 感知** | 每次请求时动态重渲染系统提示段落（`Proxy status: ON/OFF`）；另有 `proxy_status`（读）与 `proxy_set`（写）两个模型工具。 |
-| **持久化** | 配置存放在 `proxy` 设置命名空间（设置 → 插件 → 代理），叠加在组合配置之上，**实时生效**（`applies: live`），改配置无需重启。 |
+| **持久化** | 配置存放在 `proxy` 设置命名空间（DSH 0.2：设置 → 插件 → 代理；DSH 0.3：侧栏「插件」→ `dsh-plugin-proxy` → `proxy` 行的「配置」），叠加在组合配置之上，**实时生效**（`applies: live`），改配置无需重启。 |
 
 ## 界面
 
 - **主界面常驻开关**：位于侧边栏底部，始终可见，一键切换代理开关；侧边栏收起为窄栏时保留紧凑开关。
-- **设置卡片**（设置 → 插件 → 代理）：
+- **设置卡片**（DSH 0.2：设置 → 插件 → 代理；DSH 0.3：侧栏「插件」→ `dsh-plugin-proxy` → `proxy` 行的「配置」；两边注册的是同一张卡片）：
   - **代理地址来源**：`使用系统代理（Windows 设置）` / `自定义地址` / `不使用代理`。
   - **自定义代理地址**：如 `http://127.0.0.1:7890`（仅在「自定义地址」模式下显示）。
   - **直连名单（NO_PROXY）**：逗号分隔；`localhost` / `127.0.0.1` / `::1` 始终直连。
@@ -68,7 +68,7 @@ node test/smoke-undici.mjs    # 真实 undici 经本地代理路由
 
 测试需要能解析 `@deepseek-ai/*` peer 依赖与 `undici`（可 junction 到 DSH 安装 / profile 的 `node_modules`，或 `pnpm install`）。
 
-> 维护者注意：浏览器端 `exports.inject` 必须写 Cordis **服务名**（`slots`、`settingsScope`），绝不能写包名——写包名会让插件永久 pending 并卡死 web boot。详见 [`docs/LESSONS.md`](docs/LESSONS.md) 与 `client-shape` 回归测试。
+> 维护者注意：浏览器端 `exports.inject` 必须写 Cordis **服务名**（当前为 `slots`；`settingsScope` 是旧宿主分支），绝不能写包名——写包名会让插件永久 pending 并卡死 web boot。详见 [`docs/LESSONS.md`](docs/LESSONS.md) 与 `client-shape` 回归测试。
 
 ## 已知限制
 

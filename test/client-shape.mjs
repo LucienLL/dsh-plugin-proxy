@@ -5,7 +5,8 @@ import vm from 'node:vm'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
 
-test('browser face injects Cordis service names rather than package names', () => {
+/** Load the hand-written browser bundle with the module loader shim. */
+function loadClient() {
   let registration
   const context = vm.createContext({
     window: {
@@ -16,11 +17,9 @@ test('browser face injects Cordis service names rather than package names', () =
       },
     },
   })
-
   vm.runInContext(clientSource, context)
   assert.equal(registration?.id, 'dsh-plugin-proxy/client')
-
-  const client = registration.factory((specifier) => {
+  return registration.factory((specifier) => {
     if (specifier === 'react') {
       return {
         useSyncExternalStore: () => undefined,
@@ -29,22 +28,110 @@ test('browser face injects Cordis service names rather than package names', () =
     }
     throw new Error(`unexpected client external: ${specifier}`)
   })
+}
 
-  assert.deepEqual(Array.from(client.inject), ['slots'])
-  for (const modern of [false, true]) {
-    const registrations = []
-    const scope = { getSnapshot() {}, subscribe() {}, set() {} }
-    const ctx = {
-      slots: { inject: (_, cb) => cb(), register: options => { registrations.push(options); return () => {} } },
-      inject(names, cb) {
-        if (names[0] === (modern ? 'configForms' : 'settingsScope')) cb(this)
-      },
-      configForms: { get: id => { assert.equal(id, 'proxy'); return scope } },
-      settingsScope: { bind: spec => { assert.equal(spec.namespace, 'proxy'); return scope } },
-    }
-    client.apply(ctx)
-    assert.ok(registrations.some(row => row.name === (modern ? 'settings.plugins.tab' : 'settings.plugin.item')))
-    assert.ok(registrations.some(row => row.name === 'sidebar.footer.action'))
+/**
+ * A slot registry shaped like the real one: `inject` waits until the named
+ * slot is declared, and a declaration replays pending callbacks.
+ */
+function createSlots() {
+  const declared = new Set()
+  const pending = new Map()
+  const registrations = []
+  return {
+    registrations,
+    declare(name) {
+      declared.add(name)
+      for (const callback of pending.get(name) ?? []) callback()
+      pending.delete(name)
+    },
+    inject(slot, callback) {
+      const run = () => {
+        const dispose = callback()
+        if (typeof dispose === 'function') registrations.push(dispose)
+      }
+      if (declared.has(slot)) run()
+      else {
+        const queue = pending.get(slot) ?? []
+        queue.push(run)
+        pending.set(slot, queue)
+      }
+    },
+    register(options) {
+      registrations.push(options)
+      return () => {}
+    },
   }
+}
 
+test('browser face injects Cordis service names rather than package names', () => {
+  const client = loadClient()
+  assert.deepEqual(Array.from(client.inject), ['slots'])
+})
+
+test('DSH 0.2 (settings.plugins.tab): sidebar switch and Plugins settings card', () => {
+  const client = loadClient()
+  const slots = createSlots()
+  const scope = { getSnapshot() {}, subscribe() {}, set() {} }
+  const ctx = {
+    slots,
+    inject(names, cb) {
+      if (names[0] === 'configForms') {
+        cb({ slots, configForms: { get: (id) => { assert.equal(id, 'proxy'); return scope } } })
+      }
+    },
+  }
+  client.apply(ctx)
+  slots.declare('sidebar.footer.action')
+  slots.declare('settings.plugins.tab')
+  assert.ok(slots.registrations.some(row => row.name === 'sidebar.footer.action' && row.id === 'proxy-toggle'))
+  const card = slots.registrations.find(row => row.name === 'settings.plugins.tab')
+  assert.ok(card)
+  assert.equal(card.id, 'proxy')
+  assert.equal(card.key, 'proxy')
+  assert.equal(card.label, '代理')
+  assert.equal(slots.registrations.some(row => row.name === 'plugins.row.config'), false)
+})
+
+test('DSH 0.3 (plugins.row.config): sidebar switch and plugin-manager row card', () => {
+  const client = loadClient()
+  const slots = createSlots()
+  const scope = { getSnapshot() {}, subscribe() {}, set() {} }
+  const ctx = {
+    slots,
+    inject(names, cb) {
+      if (names[0] === 'configForms') {
+        cb({ slots, configForms: { get: (id) => { assert.equal(id, 'proxy'); return scope } } })
+      }
+    },
+  }
+  client.apply(ctx)
+  slots.declare('sidebar.footer.action')
+  slots.declare('plugins.row.config')
+  assert.ok(slots.registrations.some(row => row.name === 'sidebar.footer.action' && row.id === 'proxy-toggle'))
+  const card = slots.registrations.find(row => row.name === 'plugins.row.config')
+  assert.ok(card)
+  assert.equal(card.key, 'dsh-plugin-proxy#proxy')
+  assert.equal(slots.registrations.some(row => row.name === 'settings.plugins.tab'), false)
+})
+
+test('legacy settingsScope host keeps the settings.plugin.item card', () => {
+  const client = loadClient()
+  const slots = createSlots()
+  const scope = { getSnapshot() {}, subscribe() {}, set() {} }
+  const ctx = {
+    slots,
+    inject(names, cb) {
+      if (names[0] === 'settingsScope') {
+        cb({ slots, settingsScope: { bind: (spec) => { assert.equal(spec.namespace, 'proxy'); return scope } } })
+      }
+    },
+  }
+  client.apply(ctx)
+  slots.declare('sidebar.footer.action')
+  slots.declare('settings.plugin.item')
+  const card = slots.registrations.find(row => row.name === 'settings.plugin.item')
+  assert.ok(card)
+  assert.equal(card.key, 'proxy')
+  assert.ok(slots.registrations.some(row => row.name === 'sidebar.footer.action'))
 })
