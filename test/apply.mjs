@@ -35,18 +35,56 @@ function restoreEnv(saved) {
  */
 function createSettingsStub() {
   const registrations = new Map()
+  let ownerCtx
+  let ownerConfig
+  const syncVolatile = (target, next) => {
+    if (!target) return
+    for (const [key, value] of Object.entries(plainConfig(next))) {
+      const ref = target[key]
+      if (ref && typeof ref.get === 'function') {
+        const write = Object.getOwnPropertySymbols(ref).find(s => String(s).includes('volatile.write'))
+        if (write) ref[write](value)
+      } else if (target) {
+        target[key] = value
+      }
+    }
+  }
   const commit = (entry, patch) => {
     entry.user = { ...entry.user, ...patch }
     entry.revision += 1
     const previous = entry.resolved
     entry.resolved = entry.schema({ ...plainConfig(entry.base ?? {}), ...entry.user })
+    // The DSH 0.2+ loader updates the plugin's volatile Config in place and
+    // emits loader/volatile-update; model that for the configure() branch.
+    if (entry.ns === 'proxy' && ownerConfig) {
+      syncVolatile(ownerConfig, entry.resolved)
+      ownerCtx?.emit('loader/volatile-update', 'proxy')
+    }
     // The host hands plugins plain values (Config fields are volatile on DSH 0.2).
     for (const watcher of [...entry.watchers]) watcher(plainConfig(entry.resolved), plainConfig(previous))
   }
   const service = {
+    /**
+     * DSH 0.2+/0.3 settings face: the plugin asks the host to publish the
+     * composition row's Config as a live namespace. Model that registration
+     * here so the same integration test works against both settings shapes.
+     */
+    configure(presentation, owner) {
+      assert.equal(presentation?.auto, false)
+      // DSH 0.3 checks the registration belongs to a real plugin fiber:
+      // configure() reaches the same fiber through owner.ctx.fiber.
+      assert.ok(owner?.ctx?.fiber, 'settings.configure needs a Cordis plugin owner fiber')
+      ownerCtx = owner.ctx
+      ownerConfig = owner.effectiveConfig
+      if (!registrations.has('proxy')) {
+        service.register('proxy', plugin.Config, { base: {} })
+      }
+      return () => {}
+    },
     register(ns, schema, options = {}) {
       if (registrations.has(ns)) throw new Error(`duplicate namespace ${ns}`)
       const entry = {
+        ns,
         schema,
         base: options.base,
         resolved: schema(plainConfig(options.base ?? {})),

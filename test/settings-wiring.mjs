@@ -18,6 +18,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 /** Plugins whose browser half renders a custom settings card. */
 const CONFIGURED = ['dsh-cost-panel', 'dsh-plugin-proxy', 'dsh-service-watchdog', 'dsh-session-memo', 'dsh-session-status']
@@ -26,6 +28,9 @@ const CONFIGURED = ['dsh-cost-panel', 'dsh-plugin-proxy', 'dsh-service-watchdog'
 const COMPAT = ['dsh-cost-panel', 'dsh-plugin-proxy', 'dsh-service-watchdog']
 
 const load = subpath => import(new URL(subpath, import.meta.url).href)
+
+/** Sibling plugins are checked out side by side; skip those that are not present. */
+const missing = subpath => !existsSync(fileURLToPath(new URL(subpath, import.meta.url)))
 
 /** DSH 0.2's `volatileForm` rule, reduced to the yes/no this guard needs. */
 function hasVolatileField(node) {
@@ -56,7 +61,8 @@ function harness(service) {
 }
 
 for (const name of CONFIGURED) {
-  test(`${name}: Config carries a volatile field so DSH 0.2 publishes a settings page`, async () => {
+  const skip = missing(`../../${name}/lib/index.js`) ? `${name} is not checked out beside this repository` : false
+  test(`${name}: Config carries a volatile field so DSH 0.2 publishes a settings page`, { skip }, async () => {
     const plugin = await load(`../../${name}/lib/index.js`)
     assert.ok(plugin.Config, `${name} exports no Config`)
     assert.ok(hasVolatileField(plugin.Config), `${name} Config has no volatile field; describe() would skip it`)
@@ -64,7 +70,8 @@ for (const name of CONFIGURED) {
 }
 
 for (const name of COMPAT) {
-  test(`${name}: settings wiring falls back when the host service has no register()`, async () => {
+  const skip = missing(`../../${name}/lib/settings-compat.js`) ? `${name} is not checked out beside this repository` : false
+  test(`${name}: settings wiring falls back when the host service has no register()`, { skip }, async () => {
     const compat = await load(`../../${name}/lib/settings-compat.js`)
     const service = { configure(presentation) { this.calls.push(presentation); return () => {} }, calls: [] }
     const { ctx, calls } = harness(service)
@@ -81,7 +88,7 @@ for (const name of COMPAT) {
       `${name} does not follow runtime config updates`)
   })
 
-  test(`${name}: settings wiring survives a host service that still exposes register()`, async () => {
+  test(`${name}: settings wiring survives a host service that still exposes register()`, { skip }, async () => {
     const compat = await load(`../../${name}/lib/settings-compat.js`)
     let registered = 0
     const service = {
