@@ -74,7 +74,10 @@ const semver = (() => {
   }
 })()
 
-for (const directory of PLUGINS) {
+// The suite may run from a standalone checkout without its sibling plugins.
+const present = PLUGINS.filter(directory => existsSync(join(workspace, directory, 'package.json')))
+
+for (const directory of present) {
   const manifest = JSON.parse(readFileSync(join(workspace, directory, 'package.json'), 'utf8'))
 
   test(`${manifest.name}: dsh.client.inject edges name installed browser client modules`, { skip }, () => {

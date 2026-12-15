@@ -71,7 +71,9 @@ function createSettingsStub() {
      */
     configure(presentation, owner) {
       assert.equal(presentation?.auto, false)
-      assert.ok(owner)
+      // DSH 0.3 checks the registration belongs to a real plugin fiber:
+      // configure() reaches the same fiber through owner.ctx.fiber.
+      assert.ok(owner?.ctx?.fiber, 'settings.configure needs a Cordis plugin owner fiber')
       ownerCtx = owner.ctx
       ownerConfig = owner.effectiveConfig
       if (!registrations.has('proxy')) {

@@ -4,6 +4,12 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const clientSource = await readFile(new URL('../lib/client.js', import.meta.url), 'utf8')
+const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+const insert = patch.split(/^\s*-\s*insert:\s*$/m)[1] ?? patch
+const rowId = insert.match(/^\s*-\s*id:\s*['"]?([^'"\s#]+)['"]?\s*$/m)?.[1]
+assert.ok(rowId, 'cordis.patch.yml must declare the proxy row id')
+const expectedRowConfigKey = `${pkg.name}#${rowId}`
 
 /** Load the hand-written browser bundle with the module loader shim. */
 function loadClient() {
@@ -22,8 +28,8 @@ function loadClient() {
   return registration.factory((specifier) => {
     if (specifier === 'react') {
       return {
-        useSyncExternalStore: () => undefined,
-        createElement: () => undefined,
+        useSyncExternalStore: (snapshot) => snapshot(),
+        createElement: (type, props) => ({ type, props }),
       }
     }
     throw new Error(`unexpected client external: ${specifier}`)
@@ -57,8 +63,8 @@ function createSlots() {
         pending.set(slot, queue)
       }
     },
-    register(options) {
-      registrations.push(options)
+    register(options, Component) {
+      registrations.push({ ...options, Component })
       return () => {}
     },
   }
@@ -90,6 +96,8 @@ test('DSH 0.2 (settings.plugins.tab): sidebar switch and Plugins settings card',
   assert.equal(card.id, 'proxy')
   assert.equal(card.key, 'proxy')
   assert.equal(card.label, '代理')
+  assert.equal(card.Component({ view: 'summary' }), null)
+  assert.ok(card.Component({ view: 'page' }))
   assert.equal(slots.registrations.some(row => row.name === 'plugins.row.config'), false)
 })
 
@@ -111,7 +119,9 @@ test('DSH 0.3 (plugins.row.config): sidebar switch and plugin-manager row card',
   assert.ok(slots.registrations.some(row => row.name === 'sidebar.footer.action' && row.id === 'proxy-toggle'))
   const card = slots.registrations.find(row => row.name === 'plugins.row.config')
   assert.ok(card)
-  assert.equal(card.key, 'dsh-plugin-proxy#proxy')
+  assert.equal(card.key, expectedRowConfigKey)
+  assert.equal(card.Component({ view: 'summary' }), null)
+  assert.ok(card.Component({ view: 'page' }))
   assert.equal(slots.registrations.some(row => row.name === 'settings.plugins.tab'), false)
 })
 
@@ -133,5 +143,7 @@ test('legacy settingsScope host keeps the settings.plugin.item card', () => {
   const card = slots.registrations.find(row => row.name === 'settings.plugin.item')
   assert.ok(card)
   assert.equal(card.key, 'proxy')
+  assert.equal(card.Component({ view: 'summary' }), null)
+  assert.ok(card.Component())
   assert.ok(slots.registrations.some(row => row.name === 'sidebar.footer.action'))
 })

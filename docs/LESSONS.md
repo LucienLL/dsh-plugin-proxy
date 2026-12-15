@@ -20,18 +20,21 @@ packages could never resolve as services and the fiber never activated.
 | Location | Meaning | Values |
 | --- | --- | --- |
 | `package.json` → `dsh.client.inject` | module-graph edges (which bundles to load) | **package names** (`@deepseek-ai/dsh-client-*`) |
-| `lib/client.js` → `exports.inject` | Cordis service dependencies (which fibers to wait for) | **service names** (`slots`, `settingsScope`, `locale`, `connection`, `remote`) |
+| `lib/client.js` → `exports.inject` | Cordis service dependencies (which fibers to wait for) | **service names** (`slots`, `locale`, `connection`, `remote`) |
 
 The correct value here is what `apply()` actually uses:
 
 ```js
-exports.inject = ["slots", "settingsScope"];
+exports.inject = ["slots"];
 ```
 
-(`settingsScope` is provided by `@deepseek-ai/dsh-client-ui-settings`.)
+DSH 0.3 removed the optional services (`configForms`, `settingsScope`) that
+earlier versions waited on; `slots` is the only service this bundle needs, and
+it reaches `configForms` / `settingsScope` optionally through `ctx.inject()`
+inside `apply()`.
 
 **Regression guard:** `test/client-shape.mjs` executes `lib/client.js` in a
-`vm` and asserts `exports.inject` equals exactly `["slots", "settingsScope"]`.
+`vm` and asserts `exports.inject` equals exactly `["slots"]`.
 Keep that test; extend it if the client starts using another service.
 
 **Reference trap:** the original `dsh-plugin-focus` client bundle also wrote

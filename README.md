@@ -38,7 +38,7 @@ DeepSeek Harness (DSH) 全局代理插件：通过**系统代理**或**自定义
 
 ```sh
 # 在 DSH 的 profile 目录（或任意位置），随后重启 DSH
-dsh plugin --profile web add dsh-plugin-proxy
+dsh plugin --profile desktop add dsh-plugin-proxy   # 桌面端档案；web 环境用 web
 ```
 
 或手动把包加入 profile 的 `package.json` 依赖与 `dsh.profile.bundles`，然后重启 DSH。首次安装需要重启 DSH；之后所有配置均实时生效。
@@ -64,9 +64,14 @@ node test/plugin-shape.mjs    # 导出形状（对真实 @deepseek-ai 包）
 node test/apply.mjs           # 端到端：挂载插件、实时切换代理
 node test/client-shape.mjs    # 浏览器端 inject 契约（只能写服务名）
 node test/smoke-undici.mjs    # 真实 undici 经本地代理路由
+
+# 可选：对独立安装的 DSH 0.3 核做真实 Loader / settings.configure 契约测试
+DSH_TEST_SOURCE=/path/to/dsh-0.3/node_modules node test/dsh-0.3.mjs
 ```
 
-测试需要能解析 `@deepseek-ai/*` peer 依赖与 `undici`（可 junction 到 DSH 安装 / profile 的 `node_modules`，或 `pnpm install`）。
+测试需要能解析 `@deepseek-ai/*` peer 依赖与 `undici`（可 junction 到 DSH 安装 / profile 的 `node_modules`，或 `pnpm install`）。`settings-wiring` 与 `manifest-compat` 还要求同级检出其他自维护插件，缺少时会自动跳过。
+
+> peer 范围中 `^0.2.0-rc.2` 对 `0.2.2-rc.5` 这类不同补丁号的预发布版在严格 semver 下可能报 unmet peer 警告（DSH 运行时闸门用 `includePrerelease`，实际会放行）；`^0.3.0-alpha.1` 覆盖 `0.3.0-rc.x`。
 
 > 维护者注意：浏览器端 `exports.inject` 必须写 Cordis **服务名**（当前为 `slots`；`settingsScope` 是旧宿主分支），绝不能写包名——写包名会让插件永久 pending 并卡死 web boot。详见 [`docs/LESSONS.md`](docs/LESSONS.md) 与 `client-shape` 回归测试。
 
